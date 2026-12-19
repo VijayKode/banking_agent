@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jones Bank - Assistant</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f3f4f6;
+        }
+
+        .container {
+            max-width: 750px;
+            margin: 40px auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
+            overflow: hidden;
+        }
+
+        .header {
+            background: #172554;
+            color: white;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h2 {
+            margin: 0;
+        }
+
+        .header p {
+            margin-bottom: 0;
+        }
+
+        .logout {
+            background: #dc2626;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 10px 16px;
+            cursor: pointer;
+        }
+
+        #chat {
+            height: 480px;
+            overflow-y: auto;
+            padding: 20px;
+        }
+
+        .message {
+            padding: 12px 16px;
+            margin-bottom: 14px;
+            border-radius: 12px;
+            max-width: 80%;
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
+        .user {
+            background: #dbeafe;
+            margin-left: auto;
+        }
+
+        .assistant {
+            background: #f3f4f6;
+            margin-right: auto;
+        }
+
+        .approval {
+            margin: 15px 20px;
+            padding: 16px;
+            border: 1px solid #f59e0b;
+            border-radius: 10px;
+            background: #fffbeb;
+        }
+
+        .approval button {
+            padding: 10px 20px;
+            margin: 12px 8px 0 0;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            color: white;
+        }
+
+        .approve {
+            background: #15803d;
+        }
+
+        .reject {
+            background: #dc2626;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        input:disabled {
+            background: #e5e7eb;
+            cursor: not-allowed;
+        }
+
+        .input-area {
+            display: flex;
+            padding: 15px;
+            border-top: 1px solid #ddd;
+            gap: 10px;
+        }
+
+        input {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 6px;
+            font-size: 15px;
+        }
+
+        .send {
+            background: #172554;
+            color: white;
+            border: none;
+            border-radius: 6px;
+            padding: 12px 22px;
+            cursor: pointer;
+        }
+
+        #status {
+            padding: 0 20px 12px;
+            color: #666;
+            font-size: 13px;
+        }
+
+        @media (max-width: 600px) {
+            .container {
+                margin: 0;
+                border-radius: 0;
+            }
+
+            .header {
+                padding: 15px;
+            }
+
+            #chat {
+                height: 70vh;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="header">
+
+        <div>
+            <h2>Jones Bank Assistant</h2>
+            <p>How can I help you today?</p>
+        </div>
+
+        <button class="logout" onclick="logout()">
+            Logout
+        </button>
+
+    </div>
+
+    <div id="chat"></div>
+
+    <div id="status"></div>
+
+    <div id="approval-area"></div>
+
+    <div class="input-area">
+
+        <input
+                type="text"
+                id="message"
+                placeholder="Enter your banking request..."
+        />
+
+        <button class="send" id="sendButton" onclick="sendMessage()">
+            Send
+        </button>
+
+    </div>
+
+</div>
+
+<script>
+
+    const API_URL = "http://127.0.0.1:8002";
+
+    // Maintain the same thread throughout the conversation.
+    let threadId = null;
+
+    // Tracks pending human approval.
+    let approvalPending = false;
+
+    // Tracks ongoing API requests.
+    let requestInProgress = false;
+
+
+    function addMessage(content, sender) {
+
+        const chat = document.getElementById("chat");
+
+        const message = document.createElement("div");
+
+        message.className = "message " + sender;
+        message.textContent = content;
+
+        chat.appendChild(message);
+
+        chat.scrollTop = chat.scrollHeight;
+    }
+
+
+    function setStatus(message) {
+
+        document.getElementById("status").textContent = message;
+
+    }
+
+
+    function updateChatState() {
+
+        const input = document.getElementById("message");
+
+        const sendButton = document.getElementById("sendButton");
+
+        const disabled = approvalPending || requestInProgress;
+
+        input.disabled = disabled;
+
+        sendButton.disabled = disabled;
+
+    }
+
+
+    async function sendMessage() {
+
+        if (approvalPending || requestInProgress) return;
+
+        const input = document.getElementById("message");
+
+        const message = input.value.trim();
+
+        if (!message) return;
+
+        addMessage(message, "user");
+
+        input.value = "";
+
+        requestInProgress = true;
+
+        updateChatState();
+
+        setStatus("Assistant is thinking...");
+
+        try {
+
+            const response = await fetch(`${API_URL}/message`, {
+
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    message: message,
+                    thread_id: threadId
+                })
+
+            });
+
+            if (!response.ok) {
+                throw new Error(await response.text());
+            }
+
+            const data = await response.json();
+
+            threadId = data.thread_id;
+
+            handleAgentResponse(data);
+
+        } catch (error) {
+
+            addMessage("Error: " + error.message, "assistant");
+
+        } finally {
+
+            requestInProgress = false;
+
+            updateChatState();
+
+            setStatus("");
+
+        }
+    }
+
+
+    function handleAgentResponse(data) {
+
+        // Display assistant response.
+        if (data.assistant && data.assistant.content) {
+
+            addMessage(data.assistant.content, "assistant");
+
+        }
+
+        // Check for pending human approval.
+        if (data.interrupt) {
+
+            approvalPending = true;
+
+            showApproval(data.interrupt);
+
+        } else {
+
+            approvalPending = false;
+
+            document.getElementById("approval-area").innerHTML = "";
+
+        }
+
+        updateChatState();
+
+    }
+
+
+    function showApproval(interrupt) {
+
+        const area = document.getElementById("approval-area");
+
+        area.innerHTML = "";
+
+        const box = document.createElement("div");
+
+        box.className = "approval";
+
+        const heading = document.createElement("strong");
+
+        heading.textContent = "Human approval required";
+
+        const details = document.createElement("p");
+
+        details.textContent =
+            "Action: " +
+            (interrupt.action_requests?.[0]?.name || "Banking operation");
+
+        const approveButton = document.createElement("button");
+
+        approveButton.className = "approve";
+
+        approveButton.textContent = "Approve";
+
+        const rejectButton = document.createElement("button");
+
+        rejectButton.className = "reject";
+
+        rejectButton.textContent = "Reject";
+
+        approveButton.onclick = () => submitDecision("approve");
+
+        rejectButton.onclick = () => submitDecision("reject");
+
+        box.appendChild(heading);
+
+        box.appendChild(details);
+
+        box.appendChild(approveButton);
+
+        box.appendChild(rejectButton);
+
+        area.appendChild(box);
+
+    }
+
+
+    async function submitDecision(decision) {
+
+        if (!approvalPending || requestInProgress) return;
+
+        requestInProgress = true;
+
+        updateChatState();
+
+        const area = document.getElementById("approval-area");
+
+        const buttons = area.querySelectorAll("button");
+
+        buttons.forEach(button => button.disabled = true);
+
+        setStatus("Processing your decision...");
+
+        try {
+
+            const response = await fetch(`${API_URL}/${decision}`, {
+
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    thread_id: threadId
+                })
+
+            });
+
+            if (!response.ok) {
+
+                throw new Error(await response.text());
+
+            }
+
+            const data = await response.json();
+
+            threadId = data.thread_id;
+
+            handleAgentResponse(data);
+
+        } catch (error) {
+
+            addMessage("Error: " + error.message, "assistant");
+
+            // Keep approval pending if the request failed.
+            buttons.forEach(button => button.disabled = false);
+
+        } finally {
+
+            requestInProgress = false;
+
+            updateChatState();
+
+            setStatus("");
+
+        }
+
+    }
+
+
+    // Logout and clear the current browser session.
+    function logout() {
+
+        const confirmed = confirm("Are you sure you want to logout?");
+
+        if (!confirmed) return;
+
+        // Clear conversation state.
+        threadId = null;
+
+        approvalPending = false;
+
+        requestInProgress = false;
+
+        // Clear UI.
+        document.getElementById("chat").innerHTML = "";
+
+        document.getElementById("approval-area").innerHTML = "";
+
+        document.getElementById("message").value = "";
+
+        document.getElementById("status").textContent = "";
+
+        // Reload application.
+        window.location.reload();
+
+    }
+
+
+    // Enter key sends a message only when chat is enabled.
+    document.getElementById("message").addEventListener("keydown", function(event) {
+
+        if (
+            event.key === "Enter" &&
+            !approvalPending &&
+            !requestInProgress
+        ) {
+
+            sendMessage();
+
+        }
+
+    });
+
+</script>
+
+</body>
+</html>
